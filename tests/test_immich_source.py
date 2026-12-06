@@ -176,7 +176,7 @@ class TestFetch(unittest.TestCase):
                            "nextPage": None}},
         }
         req = FakeRequest(pages)
-        items = immich.fetch({"base_url": "http://immich.test:2283/", "page_size": 1},
+        items = immich.fetch({"base_url": "http://immich.test:2283/", "page_size": 1, "window": "none"},
                              request_fn=req, api_key=FAKE_KEY)
         self.assertEqual([a["id"] for a in items], [ASSET_A, ASSET_B])
         self.assertEqual([c["body"]["page"] for c in req.calls], [1, 2])
@@ -188,8 +188,22 @@ class TestFetch(unittest.TestCase):
 
     def test_since_becomes_taken_after(self):
         req = FakeRequest({1: {"assets": {"items": [], "nextPage": None}}})
-        immich.fetch({"base_url": "http://immich.test:2283", "since": "2024-01-01"}, request_fn=req, api_key=FAKE_KEY)
+        immich.fetch({"base_url": "http://immich.test:2283", "since": "2024-01-01", "window": "none"}, request_fn=req, api_key=FAKE_KEY)
         self.assertEqual(req.calls[0]["body"]["takenAfter"], "2024-01-01T00:00:00.000Z")
+
+    def test_month_windows_bound_each_crawl_and_dedupe_ids(self):
+        calls = []
+        def req(url, body, key):
+            calls.append(body)
+            return {"assets": {"items": [_asset(ASSET_A, people=["Test Person One"], description="x")],
+                               "nextPage": None}}
+        items = immich.fetch({"base_url": "http://immich.test:2283", "since": "2026-09-15"},
+                             request_fn=req, api_key=FAKE_KEY)
+        self.assertEqual([a["id"] for a in items], [ASSET_A])
+        self.assertEqual(calls[0]["takenAfter"], "2026-09-15T00:00:00.000Z")
+        self.assertEqual(calls[0]["takenBefore"], "2026-10-01T00:00:00.000Z")
+        self.assertEqual(calls[1]["takenAfter"], "2026-10-01T00:00:00.000Z")
+        self.assertGreaterEqual(len(calls), 3)
 
     def test_bad_since_is_refused(self):
         with self.assertRaises(immich.ImmichError):

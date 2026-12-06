@@ -119,7 +119,9 @@ def fetch(cfg, request_fn=None, api_key=None, opener=None):
 
     cfg keys: base_url (required), api_key_env_file (optional; else the
     environment), api_key_var (default IMMICH_API_KEY), page_size (default
-    250), since (optional YYYY-MM-DD, assets taken on or after that date).
+    250), since (optional YYYY-MM-DD, assets taken on or after that date),
+    window ("month" by default: one crawl per month; "none": a single
+    offset-paged crawl, only sensible for small libraries).
 
     request_fn(url, body, api_key) -> dict is the injection point for tests;
     the default posts with urllib. Pagination follows `assets.nextPage`
@@ -138,29 +140,55 @@ def fetch(cfg, request_fn=None, api_key=None, opener=None):
     body = {"withPeople": True, "withExif": True, "type": "IMAGE",
             "size": int(cfg.get("page_size") or DEFAULT_PAGE_SIZE)}
     since = cfg.get("since")
+    start = None
     if since:
         try:
-            date.fromisoformat(since)
+            start = date.fromisoformat(since)
         except (TypeError, ValueError):
             raise ImmichError("since must be YYYY-MM-DD") from None
-        body["takenAfter"] = f"{since}T00:00:00.000Z"
-
     url = base + SEARCH_PATH
-    assets, page, pages_seen = [], 1, set()
-    while True:
-        pages_seen.add(page)
-        resp = request_fn(url, dict(body, page=page), key)
-        block = resp.get("assets") if isinstance(resp, dict) else None
-        if not isinstance(block, dict) or not isinstance(block.get("items"), list):
-            raise ImmichError("unexpected search response shape (no assets.items list)")
-        assets.extend(a for a in block["items"] if _is_live(a))
-        nxt = block.get("nextPage")
-        if nxt in (None, "", 0):
-            break
-        nxt = int(nxt)
-        if nxt in pages_seen:
-            raise ImmichError("Immich pagination repeated a page; stopping")
-        page = nxt
+
+    def crawl(window_body):
+        out, page, pages_seen = [], 1, set()
+        while True:
+            pages_seen.add(page)
+            resp = request_fn(url, dict(window_body, page=page), key)
+            block = resp.get("assets") if isinstance(resp, dict) else None
+            if not isinstance(block, dict) or not isinstance(block.get("items"), list):
+                raise ImmichError("unexpected search response shape (no assets.items list)")
+            out.extend(a for a in block["items"] if _is_live(a))
+            nxt = block.get("nextPage")
+            if nxt in (None, "", 0):
+                return out
+            nxt = int(nxt)
+            if nxt in pages_seen:
+                raise ImmichError("Immich pagination repeated a page; stopping")
+            page = nxt
+
+    if (cfg.get("window") or "month") == "none":
+        if start:
+            body["takenAfter"] = f"{start.isoformat()}T00:00:00.000Z"
+        return crawl(body)
+
+    # Immich pages by offset, so a page's latency grows with its depth and a
+    # whole-library crawl is quadratic (live survey: ~3 s/page at page 400, a
+    # 500 s walk that never finished). Month windows keep every page shallow.
+    # The windows are half-open [first of month, first of next month); ids are
+    # deduplicated anyway in case the server's bounds are inclusive.
+    first = (start or date(1990, 1, 1)).replace(day=1)
+    today = date.today()
+    seen, assets = set(), []
+    y, m = first.year, first.month
+    while (y, m) <= (today.year, today.month):
+        ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
+        lo = max(date(y, m, 1), start) if start else date(y, m, 1)
+        wb = dict(body, takenAfter=f"{lo.isoformat()}T00:00:00.000Z",
+                  takenBefore=f"{date(ny, nm, 1).isoformat()}T00:00:00.000Z")
+        for a in crawl(wb):
+            if a.get("id") not in seen:
+                seen.add(a.get("id"))
+                assets.append(a)
+        y, m = ny, nm
     return assets
 
 

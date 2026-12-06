@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from folk import bulk, graph  # noqa: E402
+from folk import bulk, graph, person  # noqa: E402
 from folk.sources import immich  # noqa: E402
 
 NEAR_MATCH_LOG = "near-matches.jsonl"
@@ -79,7 +79,11 @@ def plan(raw_assets, collection_dir, ts):
     to_write, held = immich.split_by_identity(fresh, near_by_slug)
     # Mint exactly the people the events to be written reference, as subject
     # or object: a pair event's object may have no subject event of its own.
-    referenced = {ref for e in to_write for ref in (e.get("s"), e.get("o"))}
+    # Taken over every built event, not just the not-yet-journaled ones, so a
+    # re-run also repairs people an earlier run's events reference but never
+    # got a file (existing files are skipped at mint time).
+    held_srcs = {id(e) for e in held} if held else set()
+    referenced = {ref for e in built if id(e) not in held_srcs for ref in (e.get("s"), e.get("o"))}
     mint_names = {s: n for s, n in reuse_names.items() if s in referenced and s not in near_by_slug}
     return {
         "root": root, "assets": len(raw_assets), "malformed": malformed,
@@ -154,6 +158,16 @@ def main(argv=None):
     appended = sum(1 for o in outcomes if o["status"] == "appended")
     skipped = [o for o in outcomes if o["status"] == "skipped"]
     minted = sum(1 for o in outcomes if o["minted"])
+    # import_batch mints event *subjects* only; a person who appears solely as
+    # the object of a pictured_with pair (the higher slug) has no file yet.
+    # Mint those through the same sanctioned path, best-effort like bulk.py.
+    for ref, name in sorted(p["mint_names"].items()):
+        slug = ref[7:]
+        try:
+            person.create_person_file_as_agent(collection_dir, slug, name)
+            minted += 1
+        except (person.CurationRefused, FileExistsError, ValueError):
+            pass
     log_path = append_near_matches(collection_dir, near_match_records(p, ts))
 
     print(f"\nappended: {appended}  lint-skipped: {len(skipped)}  people minted: {minted}")

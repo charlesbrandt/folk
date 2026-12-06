@@ -145,3 +145,7 @@ Immich's search is restricted to `IMAGE` assets. Videos are out of scope for v1.
 - `folk index --rebuild`, run once afterwards, indexes the events and is byte-identical on a second run.
 - `scripts/immich_narrative.py` run twice on the same journal writes byte-identical output, and refuses an `--out` inside the collection.
 - `python3 -m unittest discover tests` is green, and `scripts/check_release_hygiene.py` is clean.
+
+## First real run (2026-11-26)
+
+Aggregates only. 147,300 live IMAGE assets fetched, 21,582 events appended in one segment, 64 people minted (62 as event subjects by `import_batch`, 2 by the script's own pass: `import_batch` mints subjects only, and those two appeared solely as the object of `pictured_with` pairs). A re-run appended nothing (dedupe holds). The index rebuilt to 21,582 triples and the narrative renderer produced 64 person timelines plus a summary, byte-identical across two runs. Two lessons: (1) Immich pages by offset, so a whole-library crawl is quadratic (a 500 s walk never finished); `fetch` now crawls month windows by default. (2) Verify minted files against people referenced in the journal, not the script's tally; the script now repairs missing files on re-run.
