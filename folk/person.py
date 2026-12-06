@@ -78,14 +78,41 @@ def _person_files(collection_dir):
         for slug_dir in sorted(entry.iterdir()):
             if not slug_dir.is_dir():
                 continue
-            for f in sorted(slug_dir.iterdir()):
-                if f.name in EXCLUDED_FILES:
-                    continue
-                if f.name.endswith("-journal.md"):
-                    continue
-                if PERSON_FILE.match(f.name):
-                    slug = f.stem
-                    yield slug, f
+            candidates = [
+                f for f in sorted(slug_dir.iterdir())
+                if f.name not in EXCLUDED_FILES
+                and not f.name.endswith("-journal.md")
+                and PERSON_FILE.match(f.name)
+            ]
+            # docs/design/person-directory-layout.md: when the directory holds
+            # a file named for the directory, that file is the person and any
+            # other .md beside it is an auxiliary document (journal, todo,
+            # notes), never a second person. With no such file the directory
+            # keeps the legacy rule -- every candidate is a person file.
+            canonical = [f for f in candidates if _same_slug(f.stem, slug_dir.name)]
+            for f in (canonical[:1] or candidates):
+                yield f.stem, f
+
+
+def _same_slug(a, b):
+    """Slug equality tolerant of case and the `_`/`-` spelling difference."""
+    return a.lower().replace("_", "-") == b.lower().replace("_", "-")
+
+
+def _journal_file(slug_dir):
+    """The journal associated with a person directory, or None.
+
+    Canonical `{slug}-journal.md` wins; failing that, a hand-named journal
+    (`journal.md`, `journal-*.md`) is accepted so existing files need no rename.
+    """
+    files = sorted(slug_dir.glob("*.md"))
+    for f in files:
+        if f.name.endswith("-journal.md"):
+            return f
+    for f in files:
+        if f.name == "journal.md" or f.name.startswith("journal-"):
+            return f
+    return None
 
 
 def _read_heading(filepath):
@@ -180,12 +207,7 @@ def show_person(fpath):
     content = fpath.read_text(encoding="utf-8", errors="replace")
     name = _read_heading(fpath)
     sections = _parse_sections(content)
-    other_files = list(fpath.parent.glob("*.md"))
-    journal = None
-    for f in other_files:
-        if f.name.endswith("-journal.md"):
-            journal = f
-            break
+    journal = _journal_file(fpath.parent)
 
     return {
         "name": name,

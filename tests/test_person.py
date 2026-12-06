@@ -92,3 +92,40 @@ class TestShowPersonDates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPersonDirectoryLayout(unittest.TestCase):
+    """docs/design/person-directory-layout.md: the file named for the
+    directory is the person; other .md beside it are auxiliary."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+
+    def _slugs(self):
+        return sorted(s for s, _ in person._person_files(self.root))
+
+    def test_canonical_file_hides_auxiliary_files(self):
+        d = self.root / "a" / "ann_lee"
+        for n in ("ann_lee.md", "todo-ann.md", "notes.md", "journal-ann.md"):
+            _write_person(d / n, n)
+        self.assertEqual(self._slugs(), ["ann_lee"])
+
+    def test_underscore_and_hyphen_spellings_match(self):
+        _write_person(self.root / "a" / "ann-lee" / "ann_lee.md", "Ann")
+        _write_person(self.root / "a" / "ann-lee" / "extra.md", "x")
+        self.assertEqual(self._slugs(), ["ann_lee"])
+
+    def test_no_canonical_file_keeps_legacy_rule(self):
+        d = self.root / "b" / "bo_diddley"
+        _write_person(d / "bo.md", "Bo")
+        _write_person(d / "other.md", "Other")
+        self.assertEqual(self._slugs(), ["bo", "other"])
+
+    def test_journal_association_accepts_hand_named_files(self):
+        d = self.root / "a" / "ann_lee"
+        _write_person(d / "ann_lee.md", "Ann")
+        _write_person(d / "journal-ann.md", "j")
+        self.assertEqual(person.show_person(d / "ann_lee.md")["journal"].name, "journal-ann.md")
+        _write_person(d / "ann_lee-journal.md", "j2")
+        self.assertEqual(person.show_person(d / "ann_lee.md")["journal"].name, "ann_lee-journal.md")
