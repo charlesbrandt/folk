@@ -1,13 +1,13 @@
 # Delegation — how much a machine may do with an entity, set by the entity
 
-**Status:** proposed 2026-12-10, not implemented. Contains stop-and-asks (see "Open questions for a human"); nothing here should be built until those are answered.
+**Status:** proposed 2026-12-10, revised the same day after maintainer review, not implemented. The maintainer's answers are recorded in "Decisions made in review" at the end. Implementation includes an amendment to `CLAUDE.md` invariant 5 (Decision 5).
 **Context:** `docs/design/collection-curation.md` (the `curation` field: may a machine *create* a person file); `docs/design/reference-images.md` Decision 6 (the drafted `likeness` field: may a reference image be *emitted* to a renderer); `CLAUDE.md` invariants 4, 5 and 7; `docs/design/scope-boundary.md` (folk states facts about entities, consumers own what they do with them); the dream toolkit's `docs/design/per-project-delegation.md`, the consumer-side half of this design, which caps a project's delegation by the entities it references.
 
 ## Why
 
-Consumers of folk keep asking the same question in different words: *may a machine do this with this figure without a human in the loop?* The dream toolkit asks it before an agent approves a render. A character-extraction pipeline asks it before minting a file. A persona agent asks it before speaking as someone. Today folk answers it twice, both times per collection and for one action each: `curation` for minting, and `likeness` (drafted) for reference images. Everything else is answered nowhere. Each consumer then invents its own answer, and the dream toolkit's was a per-collection `policy.gate: self`. That broke as soon as fiction and real-person work shared one collection.
+Consumers of folk keep asking the same question in different words: *may a machine do this with this figure without a human in the loop?* The dream toolkit asks it before an agent approves a render. A character-extraction pipeline asks it before minting a file. A fictional-prototyping session asks it before an agent writes a character's description. Today folk answers it once, per collection and for one action: `curation`, for minting. Everything else is answered nowhere, so each consumer invents its own answer. The dream toolkit's was a per-collection `policy.gate: self`, which broke as soon as fiction and real-person work shared one collection.
 
-The answer depends on **who the entity is**, not on which project is asking. A fictional character can be authored, depicted and approved by an agent end to end. A real person's facts are not an agent's to settle, and some real people should not be depicted at all. One real person (the maintainer, about themself) may choose to allow more than the default. The project should not decide any of that. It belongs in folk, next to the entity, so every consumer gets the same answer.
+The answer depends on **who the entity is**, not on which project is asking. A fictional character can be authored, depicted and approved by an agent end to end. A real person's facts are not an agent's to settle, and some real people should not be depicted at all. One real person may choose to allow more than the default. The project should not decide any of that. It belongs in folk, next to the entity, so every consumer gets the same answer.
 
 ## The rule
 
@@ -15,19 +15,19 @@ The answer depends on **who the entity is**, not on which project is asking. A f
 
 folk never blocks a consumer. It has no way to, and per `scope-boundary.md` it shouldn't try. Its job is to make the answer addressable, fail-closed and identical for every consumer. This is the same posture as `## Appearance`: folk owns the brief, the renderer owns what it does with it.
 
-## Decision 1 — a small, fixed set of capabilities
-
-Delegation is not one switch. A fixed vocabulary of capabilities, each answered separately:
+## Decision 1 — three capabilities
 
 | Capability | The question | Today |
 |---|---|---|
 | `mint` | May a machine create a file for an entity in this collection? | `curation` |
 | `define` | May a machine write or rewrite the entity's curated sections (description, `## Appearance`, `## Voice`, `## Archetype`)? | never (invariant 5) |
-| `depict` | May a machine generate works that show or describe the entity, and approve those works itself? | unanswered |
-| `likeness` | May a reference image of the entity be emitted to a renderer? | `likeness` (drafted) |
-| `speak_as` | May an agent take on the entity's voice (`folk render --format soul`)? | unanswered |
+| `depict` | May a machine generate works that represent the entity, in any medium or voice, and approve those works itself? | unanswered |
 
-The list is config-shaped but closed. A consumer that needs a new capability proposes it in a spec, not in a person file, so the vocabulary cannot drift into dozens of per-consumer flags. `mint` is a property of a collection, not of an entity that doesn't exist yet, so it is only ever set in `COLLECTION.json`.
+`depict` is deliberately broad. Showing someone in an image, describing them in prose and speaking as them in the first person (`folk render --format soul`) are all representations of the entity. One question covers them. A separate `speak_as` capability was considered and folded in: it would make one consumer's medium a permanent part of the vocabulary. If a real need appears to treat one medium differently, that is a new spec, not a new person-file key.
+
+The list is closed. A consumer that needs a new capability proposes it in a spec, so the vocabulary cannot drift into per-consumer flags. `mint` is a property of a collection, not of an entity that doesn't exist yet, so it is only ever set in `COLLECTION.json`.
+
+**Why `likeness` is not a fourth capability.** A reference image is not a decision an agent makes. It is an asset folk would *hand out*, one that makes a specific face reproducible by any machine that receives it. That is a release rule on folk's own output, and `reference-images.md` Decision 6 already specifies it (`likeness: emit`, withheld by default). The two compose: a consumer with `depict: agent` still receives no reference image unless the collection also emits likeness. This spec does not touch that key.
 
 ## Decision 2 — three levels, ordered, fail closed
 
@@ -37,52 +37,54 @@ Each capability resolves to one of three levels:
 - `human`: a machine may do it only with a human approving each time. **This is the default for every capability, everywhere.**
 - `agent`: a machine may do it unattended.
 
-They are ordered `none < human < agent`. Absent, unreadable, misspelled or unknown values resolve to `human`, never to `agent` or `none`. That is the same fail-closed shape `curation` and `likeness` already use. A typo must not silently grant power, and it must not silently forbid a depiction a human approved either.
+They are ordered `none < human < agent`. Absent, unreadable, misspelled or unknown values resolve to `human`, never to `agent` or `none`. That is the same fail-closed shape `curation` already uses. A typo must not silently grant power, and it must not silently forbid a depiction a human approved either.
 
 ## Decision 3 — collection default, then per-entity override
 
-**Collection default.** It lives in `COLLECTION.json`, the descriptor `curation` and `likeness` already use. No second policy file (reference-images.md Decision 6 already argued this):
+**Collection default.** It lives in `COLLECTION.json`, the descriptor `curation` already uses. No second policy file (`reference-images.md` Decision 6 already argued this):
 
 ```json
-{"delegation": {"mint": "agent", "define": "agent", "depict": "agent", "likeness": "agent", "speak_as": "agent"}}
+{"delegation": {"mint": "agent", "define": "agent", "depict": "agent"}}
 ```
 
-A fictional-character collection might ship roughly that. A real-person collection ships nothing, and gets `human` across the board.
+A fictional-character collection used for prototyping might ship exactly that. A real-person collection ships nothing, and gets `human` across the board. Nothing in code puts a ceiling on what a collection may grant. Raising a real-person collection's default is possible, decided case by case by whoever owns it, and the default is no.
 
 **Per-entity override.** A new optional `## Delegation` section on person and Locus files, parsed with the existing `- label: value` convention:
 
 ```markdown
 ## Delegation
 - depict: none
-- basis: asked not to appear in generated images (conversation, 2026-11)
+- basis: asked not to appear in generated work
 ```
 
 Two asymmetric rules:
 
 - **Tightening is always allowed.** A file may lower any capability below its collection default, and needs no justification.
-- **Loosening requires a `basis:` line.** A file may raise a capability above its collection default only with a non-empty `basis:` saying why, typically the depicted person's own consent. Without one, the raise is ignored, the collection default stands, and `folk index --verify` reports it. The `basis` is free text for a human reader. folk does not judge it; it only requires that someone wrote one.
+- **Loosening requires a `basis:` line.** A file may raise a capability above its collection default only with a non-empty `basis:` saying why, typically the depicted person's own consent. Without one, the raise is ignored, the collection default stands, and `folk index --verify` reports it. `basis` is plain free text for a human reader. folk does not judge it, date it or link it; it only requires that someone wrote one.
 
-`## Delegation` is Bedrock, human-only, like `## Appearance`. No machine writes it, whatever `define` says (Decision 5).
+`## Delegation` is Bedrock and human-only, like `## Appearance`. No machine writes it, whatever `define` says (Decision 5).
 
 ## Decision 4 — folk emits the resolved answer, nothing more
 
-`folk render --format dream --json` gains a `delegation` key: the five capabilities fully resolved, plus `basis` when an override used one. It always emits all five, so a consumer never has to re-derive defaults. Resolution is a pure function of two files on disk: no LLM, no network, byte-identical across runs (invariant 4). `--format soul` carries it too, since `speak_as` is that format's own question.
+`folk render --format dream --json` and `--format soul` gain a `delegation` key: the three capabilities fully resolved, plus `basis` when an override used one. They always emit all three, so a consumer never has to re-derive defaults. Resolution is a pure function of two files on disk: no LLM, no network, byte-identical across runs (invariant 4).
 
 The consumer combines it. The dream toolkit's rule is: effective = the minimum of the project's request and every referenced entity's level. A project referencing one real person who has `depict: human` cannot self-approve, however permissive the rest of its cast is.
 
-## Decision 5 — `define: agent` does not repeal invariant 5 by itself
+## Decision 5 — `define: agent` lets a machine write curated sections, where granted
 
-Invariant 5 says a machine never overwrites a human's curation. `define: agent` is the first thing in folk that would let a machine *write* curated sections at all. So it is deliberately narrow:
+Invariant 5 ("a machine never overwrites a human's curation") was written for folk's original use: real people, where a wrong machine-written fact about someone is the harm. In fictional prototyping it gets in the way. There, an agent drafting and redrafting a character's description directly is the point, and routing every edit through `folk review` adds friction with nothing real to protect.
 
-- It applies only to files no human has edited. This is the convention `collection-curation.md` already documents ("once a human edits an agent-curated file, it is theirs"), now with a consumer that depends on it.
-- It never covers `## Delegation` itself. A machine may never widen its own permissions.
-- Where it is not granted, the existing path stands: a machine *proposes* (a `level: bedrock` journal suggestion) and a human accepts through `folk review`.
+So where `define` resolves to `agent`, a machine may write the entity's curated sections directly. Three limits hold everywhere:
 
-Whether even this narrow form is acceptable is the first stop-and-ask below.
+- **Never `## Delegation`.** A machine may never widen its own permissions, in any collection.
+- **A human's edit wins.** Once a human edits a file, it is theirs, and a machine stops rewriting it. This is the convention `collection-curation.md` already documents. A human who wants the agent to keep going re-grants it by adding `- define: agent` with a `basis:` (for example, "still prototyping") to the file's own `## Delegation`.
+- **Elsewhere nothing changes.** Where `define` is `human` (every real-person collection, by default), a machine still only *proposes* (a `level: bedrock` journal suggestion), and a human accepts through `folk review`.
 
-## Decision 6 — `curation` and `likeness` become aliases
+Implementing this amends invariant 5 to: "a machine never overwrites a human's curation unless the entity's resolved `define` is `agent`". The amendment lands in the same commit as the write path, not before it.
 
-Existing descriptors keep working. `{"curation": "agent"}` reads as `delegation.mint: agent`, and `{"likeness": "emit"}` as `delegation.likeness: agent`. If both forms are present and disagree, the more restrictive one wins and `--verify` reports the conflict. The old keys stay readable indefinitely and are documented as aliases. No collection descriptor has to change on the day this lands.
+## Decision 6 — `curation` becomes an alias
+
+Existing descriptors keep working. `{"curation": "agent"}` reads as `delegation.mint: agent`. If both forms are present and disagree, the more restrictive one wins and `--verify` reports the conflict. The old key stays readable indefinitely and is documented as an alias. No collection descriptor has to change on the day this lands.
 
 ## What this does not do
 
@@ -90,21 +92,23 @@ Existing descriptors keep working. `{"curation": "agent"}` reads as `delegation.
 - **No per-project or per-consumer entries in folk.** "Project X may depict her" is a consumer-side decision bounded by folk's answer, not a folk fact (`scope-boundary.md`).
 - **No consent workflow.** `basis:` records that consent was obtained. Obtaining it is a human matter outside any tool.
 - **No collection names in code** (invariant 7). Defaults come only from each collection's own descriptor.
+- **No change to `likeness`** (Decision 1).
 
 ## Scope for v1
 
-- `config.py`: read `delegation` from `COLLECTION.json`, plus the two aliases, fail closed per capability.
-- `person.py`: parse `## Delegation` on person and Locus files, applying the tighten/loosen rules.
+- `config.py`: read `delegation` from `COLLECTION.json`, plus the `curation` alias, fail closed per capability.
+- `person.py`: parse `## Delegation` on person and Locus files, applying the tighten/loosen rules. A machine write path for curated sections, gated on resolved `define: agent` and refusing `## Delegation` and human-edited files.
 - `render.py`: a `delegation` key in `--format dream --json` and `--format soul`, with a line in the readable form.
 - `index --verify`: report ignored loosenings (no `basis:`), alias conflicts and unknown capability names.
-- Tests: one fail-closed test per capability and level, a tighten test, a loosen-with and loosen-without-`basis` test, an alias-conflict test, a determinism diff, and the existing no-collection-names grep extended to the new code.
-- Docs: the `folk` skill (the section and the table), plus annotations on `collection-curation.md` and `reference-images.md` pointing here.
+- `CLAUDE.md`: the invariant 5 amendment (Decision 5).
+- Tests: one fail-closed test per capability and level, a tighten test, a loosen-with and loosen-without-`basis` test, an alias-conflict test, refusal tests for the `define` write path (`## Delegation`, a human-edited file, `define: human`), a determinism diff, and the existing no-collection-names grep extended to the new code.
+- Docs: the `folk` skill (the section, the table and the amended invariant), plus annotations on `collection-curation.md` and `reference-images.md` pointing here.
 
-**Deferred:** any `define: agent` write path (Decision 5, pending its stop-and-ask). Until it is answered, `define` is emitted and readable but nothing in folk acts on it.
+**Open, to settle during implementation:** how folk tells that "a human edited this file", which the `define` write path depends on. Options are git authorship, a marker the machine writer leaves that a human edit removes, or a journal event per machine write. The last fits invariant 1 best, since it is a record of what happened.
 
-## Open questions for a human
+## Decisions made in review (2026-12-10)
 
-1. **Decision 5:** may `define: agent` ever let a machine write curated sections directly, even narrowly? Or should folk keep "machine proposes, human accepts" everywhere, with `define` only telling consumers how much review the proposals need?
-2. **Real-person ceilings:** should a real-person collection be able to grant `likeness: agent` or `speak_as: agent` *by collection default* at all? Or only per entity with a `basis:`? `reference-images.md` already flags "no, forever" as a coherent answer for likeness at the collection level.
-3. **The capability list:** are these five the right ones? Leaving out `speak_as` would keep this purely about depiction. Including it makes persona agents first-class consumers of the same gate.
-4. **Is `basis:` enough?** Should loosening for a real person also require it to be dated, or to cite a journal event, so the consent has a record in the "what happened" authority rather than only in a curated line?
+1. **`define: agent` is allowed**, for fictional prototyping. The original human-only rule was for reality and non-fiction (Decision 5).
+2. **Granting agent-level delegation for real people** is configurable and decided case by case, and the default is no. folk puts no ceiling on it in code (Decision 3).
+3. **`speak_as` folds into `depict`**, and `likeness` stays its own emission rule in `reference-images.md`, not a delegation capability (Decision 1).
+4. **`basis:` stays simple**: free text, required only for loosening, with no date or journal link for now (Decision 3).
