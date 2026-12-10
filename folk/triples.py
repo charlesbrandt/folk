@@ -69,4 +69,44 @@ def verify(collection_dir):
         if target_slug not in known_persons:
             issues.append(f"{t.get('s')} --{t.get('p')}--> {target}: no such person file")
 
+    issues.extend(delegation_issues(collection_dir))
+    return issues
+
+
+def delegation_issues(collection_dir=None):
+    """Delegation problems across every registered collection (plus
+    `collection_dir`, when it is not registered) and every registered loci
+    root (docs/design/delegation.md, Scope): unknown capability names or
+    levels, `curation`/`delegation.mint` conflicts, and loosenings ignored for
+    want of a `basis:` line. Each issue names the file it is about.
+    Deterministic order: collections, then loci roots, each sorted by path.
+    """
+    from pathlib import Path
+    from . import config, locus
+    from .person import _person_files, resolve_delegation
+
+    dirs = {}
+    for _name, coll_dir in config.load_collections().items():
+        path = Path(coll_dir).expanduser()
+        dirs.setdefault(str(path.resolve()), path)
+    if collection_dir is not None:
+        path = Path(collection_dir)
+        dirs.setdefault(str(path.resolve()), path)
+
+    issues = []
+    for key in sorted(dirs):
+        coll = dirs[key]
+        if not coll.is_dir():
+            continue
+        for issue in config.collection_descriptor_issues(coll):
+            issues.append(f"delegation: {coll / config.COLLECTION_DESCRIPTOR_FILE}: {issue}")
+        for _slug, fpath in _person_files(coll):
+            _result, file_issues = resolve_delegation(fpath, coll)
+            issues.extend(f"delegation: {fpath}: {i}" for i in file_issues)
+
+    roots = config.load_loci_roots()
+    for root in roots:
+        for _slug, fpath in locus._locus_files(root["path"]):
+            _result, file_issues = resolve_delegation(fpath, locus.collection_dir_for(fpath, roots))
+            issues.extend(f"delegation: {fpath}: {i}" for i in file_issues)
     return issues

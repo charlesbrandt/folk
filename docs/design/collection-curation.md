@@ -1,6 +1,6 @@
 # Collection curation — who may *create* a person file
 
-**Status:** implemented 2026-08-31 ; its first caller, `folk/bulk.py`'s `import_batch()`, landed later (commit c1b691a).
+**Status:** implemented 2026-08-31 ; its first caller, `folk/bulk.py`'s `import_batch()`, landed later (commit c1b691a). **Generalized 2026-12-10 by `docs/design/delegation.md`:** `curation` is now an alias for `delegation.mint` (Decision 6). `{"curation": "agent"}` keeps working unchanged, and if both forms are present and disagree the more restrictive wins (`folk index --verify` reports it). Agent-minted files now carry a machine-writer stamp (delegation.md Decision 5), and the "a file a human has edited is theirs" convention below is now enforced for the `define` write path.
 **Context:** `CLAUDE.md` invariant 5 (this doc is the "Mechanism" it points to); `skills/folk/SKILL.md`'s "Fiction Character Maps" section (the 2026-08-30 decision this doc formalizes: *"Whether a machine may mint a folk entity is the target collection's call,"* superseding the 2026-08-09 "no machine may create folk entities" rule); `docs/design/collection-registry-integrity.md` Decision 3 (reuses the same `COLLECTION.json` file for an unrelated purpose — a collection-existence check — and needs no new file format of its own); `folk/config.py`, `folk/person.py`, `tests/test_collection_curation.py`.
 
 ## Why

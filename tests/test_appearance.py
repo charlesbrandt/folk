@@ -146,7 +146,7 @@ class TestAppearanceRender(unittest.TestCase):
             list(data.keys()),
             ["kind", "slug", "name", "description", "appearance", "appearance_text",
              "appearance_fingerprint", "checkpoint", "checkpoints", "tags", "associations",
-             "defining_moments"],
+             "defining_moments", "delegation"],
         )
 
     def test_undescribed_figure_still_resolves_cleanly(self):

@@ -16,11 +16,18 @@ physical description, emitted from every collection without exception: there
 is no per-collection gate, because which collection a figure lives in is
 already the human's statement of what that figure is for (appearance.md
 Decision 6).
+
+Both formats also carry `delegation` (docs/design/delegation.md Decision 4):
+mint/define/depict fully resolved from the collection's COLLECTION.json and
+the file's own `## Delegation`, plus `basis` when a loosening used one.
+Always all three, so no consumer re-derives defaults. folk states it; the
+consumer enforces it.
 """
 
 import json
 from pathlib import Path
 
+from . import delegation
 from . import locus
 from . import person
 
@@ -76,6 +83,25 @@ def _appearance_lines(appearance):
     lines = [f"- {item['label']}: {item['value']}" for item in appearance["labels"]]
     if appearance["note"]:
         lines.append(appearance["note"])
+    return lines
+
+
+def entity_delegation(fpath, is_locus=False):
+    """The resolved delegation dict for a person or Locus file. Pure function
+    of the entity file and its collection's COLLECTION.json."""
+    if is_locus:
+        result, _issues = person.resolve_delegation(fpath, locus.collection_dir_for(fpath))
+    else:
+        result, _issues = person.resolve_delegation(fpath)
+    return result
+
+
+def _delegation_lines(result):
+    """`- capability: level` per capability in the closed order, then
+    `- basis: ...` when present. Shared by soul and readable dream."""
+    lines = [f"- {cap}: {result[cap]}" for cap in delegation.CAPABILITIES]
+    if result.get(delegation.BASIS):
+        lines.append(f"- basis: {result[delegation.BASIS]}")
     return lines
 
 
@@ -151,6 +177,12 @@ def render_soul(fpath, checkpoint=None):
         lines.append("## Defining moments")
         for dm in info["defining_moments"]:
             lines.append(f"- {dm}")
+
+    # Always emitted (docs/design/delegation.md Decision 4): an agent loading
+    # this persona reads how far it may go in representing the entity.
+    lines.append("")
+    lines.append("## Delegation")
+    lines.extend(_delegation_lines(entity_delegation(fpath)))
 
     return "\n".join(lines) + "\n"
 
@@ -228,6 +260,9 @@ def _dream_descriptor(fpath, is_locus=False, checkpoint=None):
     }
     if not is_locus:
         descriptor["defining_moments"] = info["defining_moments"]
+    # Last, additively (docs/design/delegation.md Decision 4): the consumer
+    # combines it with its own request and may only tighten it.
+    descriptor["delegation"] = entity_delegation(fpath, is_locus=is_locus)
     return descriptor
 
 
@@ -253,6 +288,7 @@ def render_dream(fpath, is_locus=False, checkpoint=None):
     appearance_lines = _appearance_lines(appearance)
     if appearance_lines:
         blocks.append("\n".join(["Appearance:"] + appearance_lines))
+    blocks.append("\n".join(["Delegation:"] + _delegation_lines(entity_delegation(fpath, is_locus=is_locus))))
     return "\n\n".join(b for b in blocks if b) + "\n"
 
 

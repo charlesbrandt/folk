@@ -181,12 +181,13 @@ class TestRenderDream(unittest.TestCase):
         # after `description`: additive, so `description` itself is unchanged
         # (asserted above) and a consumer that predates them keeps working.
         # appearance-checkpoints.md Decision 4 added `checkpoint`/`checkpoints`
-        # right after them, same additive discipline.
+        # right after them, same additive discipline. delegation.md Decision 4
+        # appended `delegation` last.
         self.assertEqual(
             list(data.keys()),
             ["kind", "slug", "name", "description", "appearance", "appearance_text",
              "appearance_fingerprint", "checkpoint", "checkpoints", "tags", "associations",
-             "defining_moments"],
+             "defining_moments", "delegation"],
         )
         self.assertEqual(data["checkpoint"], "")
         self.assertEqual(data["checkpoints"], [])
@@ -246,7 +247,9 @@ class TestRenderDream(unittest.TestCase):
             sections={"Archetype": ["reluctant witness"]},
         )
         data = self._dream_json(fpath)
-        self.assertEqual(render.render_dream(fpath).rstrip("\n"), data["description"])
+        # The readable form is the description, then the always-present
+        # Delegation block (docs/design/delegation.md Decision 4).
+        self.assertTrue(render.render_dream(fpath).startswith(data["description"] + "\n\nDelegation:\n"))
 
     def test_locus_dream_readable_contains_genius_loci_block(self):
         fpath = self._locus(

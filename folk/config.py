@@ -7,14 +7,18 @@ State is stored in ~/.config/folk/state as JSON:
   {"active_collection": "personal"}
 
 A collection may additionally describe itself with a COLLECTION.json file in
-its own root directory (docs/design/collection-curation.md):
-  {"curation": "agent"}
+its own root directory (docs/design/collection-curation.md,
+docs/design/delegation.md):
+  {"delegation": {"mint": "agent", "define": "human", "depict": "agent"}}
+`{"curation": "agent"}` is the legacy spelling of `delegation.mint: agent`.
 """
 
 import json
 import os
 import sys
 from pathlib import Path
+
+from . import delegation
 
 CONFIG_DIR = Path.home() / ".config" / "folk"
 COLLECTIONS_FILE = CONFIG_DIR / "collections"
@@ -136,33 +140,57 @@ def resolve_collection_dir(collection_name=None, explicit_dir=None):
     raise ValueError("no collection configured -- run 'folk context <name>' or set FOLK_DIR")
 
 
+def _read_descriptor_json(collection_dir):
+    """The parsed COLLECTION.json document, or None when it is absent,
+    unreadable, or not valid JSON. Callers resolve None fail-closed."""
+    path = Path(collection_dir) / COLLECTION_DESCRIPTOR_FILE
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError, ValueError):
+        return None
+
+
 def load_collection_descriptor(collection_dir):
     """Return a collection's own descriptor, read from COLLECTION.json in its
-    root directory (docs/design/collection-curation.md).
+    root directory (docs/design/collection-curation.md, docs/design/delegation.md).
 
-    The only key this pass understands is `curation`, and the returned value is
-    always already resolved to exactly "agent" or "human" -- never None, never
-    anything else -- so no caller has to re-derive "was the file missing or
-    malformed" for itself. **Fail closed:** absent file, unreadable file,
-    malformed JSON, a non-object document, or any `curation` value other than
-    the literal string "agent" all resolve to "human", which is today's
-    behavior, unchanged, for every collection that does not opt in.
+    Two keys, both always fully resolved so no caller re-derives "was the file
+    missing or malformed" for itself:
 
-    A collection is config, never code (invariant 7): which collections are
-    agent-curated is a fact stated on disk by the collection itself, and no
-    collection name appears here.
+      * `delegation` -- exactly the three capabilities (mint, define, depict),
+        each one of none/human/agent (folk/delegation.py). Every capability
+        defaults to human.
+      * `curation` -- "agent" when the resolved `mint` is agent, otherwise
+        "human". Kept for existing callers; the on-disk `curation` key is now
+        an alias for `delegation.mint` (delegation.md Decision 6), and when
+        both are present and disagree the more restrictive wins.
+
+    **Fail closed:** absent file, unreadable file, malformed JSON, a
+    non-object document, or any unrecognized value resolves to human.
+    Anything else in the document (e.g. `likeness`) is not carried through.
+
+    A collection is config, never code (invariant 7): no collection name
+    appears here.
+    """
+    levels, _issues = delegation.collection_defaults(_read_descriptor_json(collection_dir))
+    curation = CURATION_AGENT if levels["mint"] == delegation.AGENT else CURATION_HUMAN
+    return {"curation": curation, "delegation": levels}
+
+
+def collection_descriptor_issues(collection_dir):
+    """What `folk index --verify` reports about a collection's descriptor:
+    unknown capability names or levels, and `curation`/`delegation.mint`
+    conflicts. Empty when the file is absent -- no descriptor is the normal
+    case, not a problem. A file that exists but does not parse is reported.
     """
     path = Path(collection_dir) / COLLECTION_DESCRIPTOR_FILE
-    data = None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError, ValueError):
-        data = None
-
-    curation = data.get("curation") if isinstance(data, dict) else None
-    if curation != CURATION_AGENT:
-        curation = CURATION_HUMAN
-    return {"curation": curation}
+    data = _read_descriptor_json(collection_dir)
+    if data is None:
+        return [f"{COLLECTION_DESCRIPTOR_FILE} is unreadable or not valid JSON; every capability resolves to human"] if path.exists() else []
+    if not isinstance(data, dict):
+        return [f"{COLLECTION_DESCRIPTOR_FILE} is not a JSON object; every capability resolves to human"]
+    _levels, issues = delegation.collection_defaults(data)
+    return issues
 
 
 def load_journal_roots():

@@ -70,7 +70,19 @@ Configured at `~/.config/folk/collections` (JSON):
 
 Real people and fictional people are never merged into one collection — cross-domain connections (a character `appears_in` a book, an author who `created_by` it) are edges in the graph, not shared files. An entity spanning two collections gets one canonical person file and a symlink from the secondary collection, never two files — `folk lookup "<name>" --json` is how an adapter checks before minting a new slug.
 
-A collection may also place a `COLLECTION.json` in its root. `{"curation": "agent"}` lets an automated process create new person files there; any other content, or no file, resolves to `curation: "human"`, the default. This gates creation only, never edits. Mechanism: `docs/design/collection-curation.md`.
+A collection may also place a `COLLECTION.json` in its root to set its **delegation** defaults (`docs/design/delegation.md`): how much a machine may do with the entities in it, without a human in the loop.
+
+| Capability | The question |
+|---|---|
+| `mint` | May a machine create a file in this collection? (collection-only; `{"curation": "agent"}` is the legacy alias) |
+| `define` | May a machine write the entity's curated sections (description, `## Archetype`, `## Voice`, `## Appearance`, `## Genius Loci`)? |
+| `depict` | May a machine generate works representing the entity (image, prose, speaking as them via `--format soul`) and approve them itself? |
+
+Each capability resolves to `none < human < agent`, and every one defaults to `human`. Absent, misspelled or unknown values resolve to `human`. Example: `{"delegation": {"mint": "agent", "define": "agent", "depict": "agent"}}` for a fictional-prototyping collection. A real-person collection ships nothing.
+
+A person or Locus file may override it with a human-only `## Delegation` section (`- depict: none`, `- basis: asked not to appear in generated work`). Tightening always applies. Loosening above the collection default applies only with a non-empty `basis:` line, and is otherwise ignored and reported by `folk index --verify`. `folk render --format dream --json` and `--format soul` always emit the resolved `delegation` (all three, plus `basis` when a loosening used one). **folk states it, consumers enforce it, and they may only tighten it.** `likeness` (reference images) is a separate emission rule, not a capability.
+
+Where `define` resolves to `agent`, `folk define <ref> <section> [--text T]` (stdin by default) is the machine write path. It refuses (exit 2) for `## Delegation`, for any file a human has edited since a machine last wrote it, and wherever `define` is `human`. Machine writes leave a trailing `<!-- folk:agent-written sha256:… -->` stamp, and any edit breaks it. A human hands a file back with `- define: agent` plus `basis:`. Elsewhere a machine still only proposes, through `folk review`.
 
 ## Person File Format
 
@@ -160,7 +172,7 @@ An index record:
 
 **Lint before append** (invariant 6): `journal.append_event(root, writer, event, run_lint=True, ...)` lints first; any hard failure raises `journal.LintError` and writes nothing. Lint checks schema shape, `id` recomputation (12 hex of sha256 over `ts|actor|s|p|o`), slug rules, resolvable `src` pointers, the 5-word shingle quote match, speaker attribution (a `stated` fact's subject must be the cited message's speaker — the fix for a real third-party-testimony bug landed 2026-07-19), and duplicate triples in a batch. Coined predicates and near-duplicate entity slugs are *soft* output (proposals for `folk review`), not errors.
 
-**No `conf` numbers, ever** (invariant 5). Trust is a **tier** derived at read time from `actor` + `kind` + `evidence`: curated (human) > observed > stated > interpreted, with `level: bedrock` promotions floating outside the ladder entirely as suggestions until a human accepts them into a person file — `journal.person_profile()` returns exactly this, grouped by `journal.TIER_ORDER`, and is what `folk show` renders.
+**No `conf` numbers, ever** (invariant 5, amended 2026-12-10: a machine never overwrites a human's curation *unless the entity's resolved `define` is `agent`* — see the delegation paragraph under Collections). Trust is a **tier** derived at read time from `actor` + `kind` + `evidence`: curated (human) > observed > stated > interpreted, with `level: bedrock` promotions floating outside the ladder entirely as suggestions until a human accepts them into a person file — `journal.person_profile()` returns exactly this, grouped by `journal.TIER_ORDER`, and is what `folk show` renders.
 
 ## Promotion & Review
 

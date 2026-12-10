@@ -253,7 +253,9 @@ def _show_locus(slug):
     _print_tiered_index(journal.locus_profile(f"locus:{slug}"))
 
 
-def cmd_render(args):
+def _find_entity(args):
+    """(fpath, is_locus) for a person name, person:<slug> or locus:<slug>;
+    exits 1 when it does not resolve."""
     if args.name.startswith("locus:"):
         fpath = locus.find_locus_file(config.load_loci_roots(), args.name[len("locus:"):])
         is_locus = True
@@ -265,6 +267,11 @@ def cmd_render(args):
     if not fpath:
         print(f"'{args.name}' not found", file=sys.stderr)
         sys.exit(1)
+    return fpath, is_locus
+
+
+def cmd_render(args):
+    fpath, is_locus = _find_entity(args)
 
     checkpoint = args.checkpoint
 
@@ -294,6 +301,23 @@ def cmd_render(args):
         print(f"wrote {args.out}")
     else:
         print(text, end="")
+
+
+def cmd_define(args):
+    """The machine write path for curated sections (docs/design/delegation.md
+    Decision 5). Refuses -- exit 2, nothing written -- unless the entity's
+    resolved `define` is `agent` and no human has edited the file since a
+    machine last wrote it. Section text comes from --text or stdin.
+    """
+    fpath, is_locus = _find_entity(args)
+    text = args.text if args.text is not None else sys.stdin.read()
+    kwargs = {"collection_dir": locus.collection_dir_for(fpath)} if is_locus else {}
+    try:
+        person.define_section_as_agent(fpath, args.section, text, **kwargs)
+    except person.DelegationRefused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        sys.exit(2)
+    print(f"defined {args.section} in {fpath}")
 
 
 def cmd_link(args):
@@ -654,6 +678,14 @@ def main():
     p_render.add_argument(
         "--checkpoint", help="select a named '## Appearance: <name>' state instead of the base section")
     p_render.set_defaults(func=cmd_render)
+
+    p_define = sub.add_parser(
+        "define", help="machine write path: replace one curated section, only where delegation grants define: agent")
+    p_define.add_argument("name", help="person name, person:<slug>, or locus:<slug>")
+    p_define.add_argument(
+        "section", help="description, archetype, voice, appearance, 'appearance: <checkpoint>', or 'genius loci'")
+    p_define.add_argument("--text", help="the section body (default: read stdin)")
+    p_define.set_defaults(func=cmd_define)
 
     p_link = sub.add_parser("link", help="link two people")
     p_link.add_argument("a", help="first person")

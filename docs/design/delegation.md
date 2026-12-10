@@ -1,6 +1,6 @@
 # Delegation — how much a machine may do with an entity, set by the entity
 
-**Status:** proposed 2026-12-10, revised the same day after maintainer review, not implemented. The maintainer's answers are recorded in "Decisions made in review" at the end. Implementation includes an amendment to `CLAUDE.md` invariant 5 (Decision 5).
+**Status:** implemented 2026-12-10 (proposed and revised after maintainer review the same day; the maintainer's answers are in "Decisions made in review" at the end). Code: `folk/delegation.py` (levels and resolution, pure), `folk/config.py` (collection defaults, `curation` alias), `folk/person.py` (`resolve_delegation`, the agent stamp, `define_section_as_agent`), `folk/locus.py` (`collection_dir_for`), `folk/render.py`, `folk/triples.py` (`delegation_issues`), `folk define` in `folk/cli.py`; tests in `tests/test_delegation.py`. `CLAUDE.md` invariant 5 is amended (Decision 5). The open question below is settled: a stamp in the file.
 **Context:** `docs/design/collection-curation.md` (the `curation` field: may a machine *create* a person file); `docs/design/reference-images.md` Decision 6 (the drafted `likeness` field: may a reference image be *emitted* to a renderer); `CLAUDE.md` invariants 4, 5 and 7; `docs/design/scope-boundary.md` (folk states facts about entities, consumers own what they do with them); the dream toolkit's `docs/design/per-project-delegation.md`, the consumer-side half of this design, which caps a project's delegation by the entities it references.
 
 ## Why
@@ -104,7 +104,13 @@ Existing descriptors keep working. `{"curation": "agent"}` reads as `delegation.
 - Tests: one fail-closed test per capability and level, a tighten test, a loosen-with and loosen-without-`basis` test, an alias-conflict test, refusal tests for the `define` write path (`## Delegation`, a human-edited file, `define: human`), a determinism diff, and the existing no-collection-names grep extended to the new code.
 - Docs: the `folk` skill (the section, the table and the amended invariant), plus annotations on `collection-curation.md` and `reference-images.md` pointing here.
 
-**Open, to settle during implementation:** how folk tells that "a human edited this file", which the `define` write path depends on. Options are git authorship, a marker the machine writer leaves that a human edit removes, or a journal event per machine write. The last fits invariant 1 best, since it is a record of what happened.
+**Settled during implementation (maintainer's choice, 2026-12-10): a stamp in the file.** How folk tells that "a human edited this file", which the `define` write path depends on. Options were git authorship, a marker the machine writer leaves that a human edit removes, or a journal event per machine write. The marker won: it needs no git, no registered journal root, and no change to the frozen journal schema, and it is a fact about the file kept in the file itself, so nothing is authoritative in two places (invariant 1).
+
+- Every machine write (`create_person_file_as_agent` and `define_section_as_agent`) ends the file with one line, `<!-- folk:agent-written sha256:<12 hex> -->`, hashing the rest of the file (stamp lines removed, trailing whitespace trimmed, one final newline).
+- The file counts as machine-owned only while exactly one stamp is present and matches. Any human edit breaks the hash. Any folk command that rewrites the file (`folk link`, `folk tag`, a `folk review` accept) drops the stamp, since those are human-driven too. A missing, stale or duplicated stamp means a human owns the file (fail closed).
+- Parsers skip the stamp line, so it never reaches a bio, a section, the index or a render.
+- A human hands an edited file back with `- define: agent` plus a non-empty `basis:` in its own `## Delegation`. That explicit regrant bypasses the stamp check. `define` must still resolve to `agent`.
+- `folk define <ref> <section> [--text T]` (stdin by default) is the CLI form. It exits 2 with nothing written on a refusal. Section text may not contain a `#`/`##` heading or a stamp, so a write cannot smuggle in a `## Delegation`.
 
 ## Decisions made in review (2026-12-10)
 

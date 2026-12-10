@@ -29,7 +29,10 @@ class TestLoadCollectionDescriptor(unittest.TestCase):
         (self.coll / config.COLLECTION_DESCRIPTOR_FILE).write_text(text, encoding="utf-8")
 
     def test_absent_file_resolves_to_human(self):
-        self.assertEqual(config.load_collection_descriptor(self.coll), {"curation": "human"})
+        self.assertEqual(config.load_collection_descriptor(self.coll), {
+            "curation": "human",
+            "delegation": {"mint": "human", "define": "human", "depict": "human"},
+        })
 
     def test_missing_collection_dir_resolves_to_human(self):
         self.assertEqual(
@@ -77,10 +80,13 @@ class TestLoadCollectionDescriptor(unittest.TestCase):
         self.assertEqual(config.load_collection_descriptor(self.coll)["curation"], "human")
 
     def test_unknown_keys_are_not_carried_through(self):
-        # One key, one decision: nothing else in this pass reads or exposes
-        # any other descriptor key (docs/design/collection-curation.md).
+        # Only curation and delegation (its successor, docs/design/
+        # delegation.md) are read; `likeness` stays reference-images.md's.
         self._write_descriptor('{"curation": "agent", "likeness": "emit"}')
-        self.assertEqual(config.load_collection_descriptor(self.coll), {"curation": "agent"})
+        self.assertEqual(config.load_collection_descriptor(self.coll), {
+            "curation": "agent",
+            "delegation": {"mint": "agent", "define": "human", "depict": "human"},
+        })
 
     def test_resolved_value_is_always_one_of_two_strings(self):
         for doc in ('', '{}', 'null', '{"curation": null}', '{"curation": "Agent"}',
@@ -127,8 +133,11 @@ class TestCreatePersonFileAsAgent(unittest.TestCase):
         fpath = person.create_person_file_as_agent(
             self.coll, "a-figure", "A Figure", body="First-pass extraction.")
         self.assertEqual(fpath, self.coll / "a" / "a-figure" / "a-figure.md")
-        self.assertEqual(fpath.read_text(encoding="utf-8"),
-                         "# A Figure\n\nFirst-pass extraction.\n")
+        # The body as given, then the machine writer's stamp
+        # (docs/design/delegation.md Decision 5).
+        text = fpath.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# A Figure\n\nFirst-pass extraction.\n\n<!-- folk:agent-written sha256:"))
+        self.assertTrue(person.is_agent_written(text))
         self.assertEqual([slug for slug, _ in person._person_files(self.coll)], ["a-figure"])
 
     def test_created_file_reads_back_through_show_person(self):

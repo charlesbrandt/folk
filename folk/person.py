@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from . import config
+from . import delegation
 
 # Unicode-aware (Python 3's \w already matches any script's letters/digits
 # plus underscore, not just ASCII) so a slug from graph.slugify() -- which
@@ -48,6 +49,12 @@ APPEARANCE_ENTRY_RE = re.compile(r"^-\s+([A-Za-z][A-Za-z0-9 _/-]{0,39}?):\s*(.+)
 # needs no parser rework). Matched against an already-lowercased section
 # key from _parse_sections.
 SECTION_QUALIFIER_RE = re.compile(r"^(.+?)\s*:\s*(.+)$")
+# The machine writer's stamp (docs/design/delegation.md Decision 5): one line,
+# a hash of the rest of the file. Present and matching means "a machine wrote
+# this file and no human has touched it since"; any human edit -- including
+# any folk command that rewrites the file -- breaks or drops it. Parsers skip
+# it, so it never reaches a bio, a section, the index, or a render.
+AGENT_STAMP_RE = re.compile(r"^<!-- folk:agent-written sha256:([0-9a-f]{12}) -->$")
 
 
 EXCLUDED_DIRS = frozenset({"meta", "person-template", ".git", "__pycache__", "loci"})
@@ -132,6 +139,8 @@ def _parse_sections(content):
     current = "__main__"
     current_lines = []
     for line in lines:
+        if AGENT_STAMP_RE.match(line.strip()):
+            continue
         m = SECTION_RE.match(line)
         if m:
             sections[current] = current_lines
@@ -553,6 +562,10 @@ def create_person_file_as_agent(collection_dir, slug, display_name, body=""):
     folk-render.md Decision 5, "documented convention over code-enforced
     restriction."
 
+    The gate reads the collection's resolved `delegation.mint`, of which the
+    legacy `curation` key is an alias (docs/design/delegation.md Decision 6).
+    The new file carries the machine writer's stamp (stamp_agent_written).
+
     Writes {collection}/{initial}/{slug}/{slug}.md and returns its Path.
     Raises FileExistsError if that file already exists -- creation never
     overwrites; an update to an existing file is a different act with a
@@ -563,10 +576,11 @@ def create_person_file_as_agent(collection_dir, slug, display_name, body=""):
 
     collection_dir = Path(collection_dir)
     descriptor = config.load_collection_descriptor(collection_dir)
-    if descriptor["curation"] != config.CURATION_AGENT:
+    mint = descriptor["delegation"]["mint"]
+    if mint != delegation.AGENT:
         raise CurationRefused(
-            f"collection at {collection_dir} has curation policy "
-            f"'{descriptor['curation']}': only a human creates person files there"
+            f"collection at {collection_dir} resolves delegation.mint to "
+            f"'{mint}': only a human creates person files there"
         )
 
     fpath = collection_dir / slug[0].lower() / slug / f"{slug}.md"
@@ -577,7 +591,176 @@ def create_person_file_as_agent(collection_dir, slug, display_name, body=""):
     text = f"# {display_name}\n"
     if body:
         text += f"\n{body.rstrip()}\n"
-    fpath.write_text(text, encoding="utf-8")
+    # Stamped as machine-written (delegation.md Decision 5), so where the
+    # collection also grants `define: agent` the same process may go on to
+    # write the file's curated sections until a human edits it.
+    fpath.write_text(stamp_agent_written(text), encoding="utf-8")
+    return fpath
+
+
+# ------------------------------------------------------------ delegation --
+# docs/design/delegation.md. folk states each entity's delegation; consumers
+# enforce it. The one place folk itself acts on it is the `define` write path
+# below.
+
+
+def entity_collection_dir(fpath):
+    """The collection directory a person file belongs to, from the fixed
+    {collection}/{initial}/{slug}/{slug}.md layout (_person_files)."""
+    return Path(fpath).parents[2]
+
+
+_FROM_LAYOUT = object()
+
+
+def resolve_delegation(fpath, collection_dir=_FROM_LAYOUT):
+    """The entity's delegation, resolved from its collection's COLLECTION.json
+    and its own `## Delegation` section (delegation.md Decision 3). Returns
+    (result, issues): `result` holds mint/define/depict, plus `basis` when a
+    loosening used one; `issues` is what `folk index --verify` reports.
+
+    `collection_dir` defaults to the person-file layout's collection; a Locus
+    caller passes its own (locus.collection_dir_for). None means "no
+    collection known": the defaults are human across the board.
+    Pure function of two files on disk -- no LLM, no clock (invariant 4).
+    """
+    fpath = Path(fpath)
+    if collection_dir is _FROM_LAYOUT:
+        collection_dir = entity_collection_dir(fpath)
+    if collection_dir is None:
+        levels = delegation.defaults()
+    else:
+        levels = config.load_collection_descriptor(collection_dir)["delegation"]
+    content = fpath.read_text(encoding="utf-8", errors="replace")
+    sections = _parse_sections(content)
+    return delegation.resolve(levels, sections.get("delegation", []))
+
+
+def _stamp_body(text):
+    """`text` without any stamp line, trailing whitespace trimmed, one final
+    newline -- the exact bytes the stamp hashes."""
+    kept = [l for l in text.splitlines() if not AGENT_STAMP_RE.match(l.strip())]
+    return "\n".join(kept).rstrip() + "\n"
+
+
+def _stamp_hash(body):
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
+
+
+def stamp_agent_written(text):
+    """Return `text` with a fresh machine-writer stamp as its last line,
+    replacing any earlier one."""
+    body = _stamp_body(text)
+    return f"{body}\n<!-- folk:agent-written sha256:{_stamp_hash(body)} -->\n"
+
+
+def is_agent_written(text):
+    """True when `text` carries exactly one stamp and it matches the rest of
+    the file: a machine wrote it and nobody has edited it since. A missing,
+    duplicated or stale stamp is False -- fail closed toward "a human owns
+    this"."""
+    hashes = [m.group(1) for m in (AGENT_STAMP_RE.match(l.strip()) for l in text.splitlines()) if m]
+    return len(hashes) == 1 and hashes[0] == _stamp_hash(_stamp_body(text))
+
+
+class DelegationRefused(Exception):
+    """A machine write that the entity's delegation does not allow
+    (docs/design/delegation.md Decision 5)."""
+
+
+# Curated sections a machine may write under `define: agent` (Decision 1):
+# `description` is the body under the # heading; `genius loci` is a Locus's
+# description. Also every `## Appearance: <checkpoint>`. A closed list: tags,
+# associations, media and dates have their own commands, and `## Delegation`
+# is never a machine's (Decision 5).
+DEFINABLE_SECTIONS = frozenset({"description", "archetype", "voice", "appearance", "genius loci"})
+
+
+def _definable(section):
+    if section in DEFINABLE_SECTIONS:
+        return True
+    m = SECTION_QUALIFIER_RE.match(section)
+    return bool(m) and m.group(1).strip() == "appearance"
+
+
+def _heading_for(section_arg):
+    """The heading text to write for a new section: base name title-cased,
+    a checkpoint qualifier kept exactly as given."""
+    base, sep, qualifier = section_arg.strip().partition(":")
+    head = base.strip().title()
+    return f"{head}: {qualifier.strip()}" if sep else head
+
+
+def _replace_section_lines(lines, section, section_arg, new_lines):
+    """Replace one section's body in raw file lines, leaving every other line
+    byte-for-byte alone (unlike _build_content, which re-cases headings)."""
+    if section == "description":
+        h1 = next((i for i, l in enumerate(lines) if HEADING_RE.match(l)), None)
+        start = 0 if h1 is None else h1 + 1
+        end = next((i for i in range(start, len(lines)) if SECTION_RE.match(lines[i])), len(lines))
+        body = [""] + new_lines + ([""] if end < len(lines) else [])
+        return lines[:start] + body + lines[end:]
+
+    idx = None
+    for i, l in enumerate(lines):
+        m = SECTION_RE.match(l)
+        if m and m.group(1).strip().lower() == section:
+            idx = i
+            break
+    if idx is None:
+        return lines + ["", f"## {_heading_for(section_arg)}"] + new_lines
+    end = next((i for i in range(idx + 1, len(lines)) if SECTION_RE.match(lines[i])), len(lines))
+    body = new_lines + ([""] if end < len(lines) else [])
+    return lines[:idx + 1] + body + lines[end:]
+
+
+def define_section_as_agent(fpath, section, text, collection_dir=_FROM_LAYOUT):
+    """Write one curated section of an entity file on behalf of a machine
+    (docs/design/delegation.md Decision 5). The only machine write path to
+    curated sections. Refuses with DelegationRefused unless all hold:
+
+      * the section is a curated one -- never `## Delegation`, in any
+        collection, whatever `define` says: a machine may not widen its own
+        permissions;
+      * the entity's resolved `define` is `agent`;
+      * no human has edited the file since a machine last wrote it -- the
+        file's stamp is present and matches -- or a human has handed it back
+        with `- define: agent` and a `basis:` in its own `## Delegation`.
+
+    `text` replaces the section's body; it may not contain a `#`/`##` heading
+    (which could smuggle in a section, `## Delegation` included). The file is
+    re-stamped. Returns the Path. Where `define` is `human` a machine still
+    only proposes (a `level: bedrock` journal suggestion for `folk review`).
+    """
+    fpath = Path(fpath)
+    section_arg = (section or "").strip()
+    section = section_arg.lower()
+    if section == "delegation" or section.startswith("delegation:"):
+        raise DelegationRefused(f"{fpath}: ## Delegation is human-only; no machine writes it")
+    if not _definable(section):
+        raise ValueError(
+            f"'{section}' is not a curated section a machine may define "
+            f"(description, archetype, voice, appearance, appearance: <checkpoint>, genius loci)")
+    new_lines = text.strip("\n").splitlines() if text else []
+    for l in new_lines:
+        if HEADING_RE.match(l) or SECTION_RE.match(l) or AGENT_STAMP_RE.match(l.strip()):
+            raise ValueError(f"section text may not contain a heading or a folk stamp: {l!r}")
+
+    content = fpath.read_text(encoding="utf-8")
+    result, _issues = resolve_delegation(fpath, collection_dir)
+    if result["define"] != delegation.AGENT:
+        raise DelegationRefused(
+            f"{fpath}: define resolves to '{result['define']}'; a machine may only propose "
+            f"(a bedrock suggestion for folk review)")
+    sections = _parse_sections(content)
+    if not (is_agent_written(content) or delegation.regrants_define(sections.get("delegation", []))):
+        raise DelegationRefused(
+            f"{fpath}: a human has edited this file since a machine last wrote it, so it is theirs; "
+            f"they can hand it back with '- define: agent' and a 'basis:' under ## Delegation")
+
+    lines = _stamp_body(content).rstrip("\n").splitlines()
+    lines = _replace_section_lines(lines, section, section_arg, new_lines)
+    fpath.write_text(stamp_agent_written("\n".join(lines)), encoding="utf-8")
     return fpath
 
 

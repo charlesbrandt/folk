@@ -11,6 +11,7 @@ rather than holding an entire collection's roster.
 
 from pathlib import Path
 
+from . import config
 from .person import _read_heading, show_person
 
 
@@ -50,3 +51,20 @@ def show_locus(fpath):
     (## Associations/## Tags/## Genius Loci are all just markdown sections).
     """
     return show_person(fpath)
+
+
+def collection_dir_for(fpath, loci_roots=None):
+    """The collection directory whose COLLECTION.json sets this Locus's
+    delegation defaults (docs/design/delegation.md Decision 3), or None.
+
+    A loci root is registered with a collection name (config.load_loci_roots);
+    that name's registered directory is the collection. A root whose
+    collection is not registered resolves to None -- every capability human.
+    """
+    root_dir = Path(fpath).resolve().parent.parent
+    roots = config.load_loci_roots() if loci_roots is None else loci_roots
+    for root in roots:
+        if Path(root["path"]).resolve() == root_dir:
+            coll = config.load_collections().get(root["collection"])
+            return Path(coll).expanduser() if coll else None
+    return None
