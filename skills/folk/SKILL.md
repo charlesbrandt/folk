@@ -68,6 +68,10 @@ Configured at `~/.config/folk/collections` (JSON):
  "musicians": "~/notes/music/people"}
 ```
 
+**Write absolute paths in that file.** folk does not expand `~` there (the
+examples are shorthand): the collection reads as empty, `(no people in ...)`, and
+refs fail with "not found" (seen 2026-12-26).
+
 Real people and fictional people are never merged into one collection — cross-domain connections (a character `appears_in` a book, an author who `created_by` it) are edges in the graph, not shared files. An entity spanning two collections gets one canonical person file and a symlink from the secondary collection, never two files — `folk lookup "<name>" --json` is how an adapter checks before minting a new slug.
 
 A collection may also place a `COLLECTION.json` in its root to set its **delegation** defaults (`docs/design/delegation.md`): how much a machine may do with the entities in it, without a human in the loop.
@@ -83,6 +87,11 @@ Each capability resolves to `none < human < agent`, and every one defaults to `h
 A person or Locus file may override it with a human-only `## Delegation` section (`- depict: none`, `- basis: asked not to appear in generated work`). Tightening always applies. Loosening above the collection default applies only with a non-empty `basis:` line, and is otherwise ignored and reported by `folk index --verify`. `folk render --format dream --json` and `--format soul` always emit the resolved `delegation` (all three, plus `basis` when a loosening used one). **folk states it, consumers enforce it, and they may only tighten it.** `likeness` (reference images) is a separate emission rule, not a capability.
 
 Where `define` resolves to `agent`, `folk define <ref> <section> [--text T]` (stdin by default) is the machine write path. It refuses (exit 2) for `## Delegation`, for any file a human has edited since a machine last wrote it, and wherever `define` is `human`. Machine writes leave a trailing `<!-- folk:agent-written sha256:… -->` stamp, and any edit breaks it. A human hands a file back with `- define: agent` plus `basis:`. Elsewhere a machine still only proposes, through `folk review`.
+
+**A collection can hold things that are not people.** A species or a similar
+figure is filed as `person:<slug>`; a shared tag (`bird species`, one tag per
+word) is enough to mark the kind. Put the scientific or catalogue name under
+`## Identifiers`, and what it does in a story on the association's note.
 
 ## Person File Format
 
@@ -136,6 +145,14 @@ A person lives in `{collection}/{initial}/{dir}/`. **The file whose stem equals 
 - Renaming a person file changes its slug. Grep the collection (and `meta/` path notes) for the old slug before renaming; path notes are plain text, not links, and are safe to update by hand.
 - Directories that are not people (tag/topic containers) are not detected; they list as people until moved out of the collection.
 - Verify any change to `_person_files` by snapshotting `(collection, relative path)` for every registered collection before and after — the diff should be empty for collections already one-person-per-directory.
+
+### `## Identifiers` and association notes (landed 2026-12-26)
+
+`## Identifiers` holds one `- namespace: id` line per external id; namespaces are open and may contain spaces. `folk lookup --id "namespace:id"` matches exactly (case-insensitive) across collections and reports two holders as a conflict. Name lookup does not read identifiers.
+
+An indented `- note: …` line under an association belongs to that link (`docs/design/association-notes.md`); `folk show` prints it and the rebuild carries it onto the triple. `folk link` cannot write one.
+
+**Editing an agent-written file by hand, even as an agent, breaks its stamp**, after which `folk define` refuses it as human-edited. Use `folk define` for the sections it covers. It does not cover associations, tags or identifiers: set those when minting, or restamp with `person.stamp_agent_written` only after `person.is_agent_written` confirmed the file was untouched.
 
 ## Storage Model: Three Records, One Authority Each
 

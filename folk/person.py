@@ -27,6 +27,9 @@ SLUG_RE = re.compile(r"^(?!_)\w[\w-]*$")
 HEADING_RE = re.compile(r"^#\s+(.+)$")
 SECTION_RE = re.compile(r"^##\s+(.+)$")
 ASSOC_ENTRY_RE = re.compile(r"^-\s+\[(.+?)\](?:\(([^)]*)\))?\s*[—–-]?\s*(.+)$")
+# An indented line under an association, saying something about that link
+# (docs/design/association-notes.md).
+ASSOC_NOTE_RE = re.compile(r"^\s+-\s+note:\s*(.+)$")
 # An association href of the form "type:slug" (e.g. "work:norwegian-wood").
 # The type prefix (before the colon) is folk's own vocabulary, always
 # ASCII-lowercase; the slug half follows the same unicode-aware rule as
@@ -231,6 +234,7 @@ def show_person(fpath):
         "appearance": _parse_appearance(sections),
         "appearance_checkpoints": _parse_appearance_checkpoints(sections),
         "associations": _parse_associations(sections),
+        "identifiers": _parse_identifiers(sections),
         "media": _parse_media(sections),
         "dates": _parse_dates(sections),
         "defining_moments": _parse_defining_moments(sections),
@@ -270,10 +274,29 @@ def _parse_tags(sections):
     return []
 
 
+def _parse_identifiers(sections):
+    """`## Identifiers` as [{"namespace", "id"}], one `- namespace: id` line
+    each (docs/design/identity-resolution.md). Namespaces are open: folk never
+    enumerates or validates them."""
+    results = []
+    for line in sections.get("identifiers", []):
+        line = line.strip()
+        if not line.startswith("-"):
+            continue
+        namespace, sep, value = line[1:].partition(":")
+        if sep and namespace.strip() and value.strip():
+            results.append({"namespace": namespace.strip(), "id": value.strip()})
+    return results
+
+
 def _parse_associations(sections):
     assocs = sections.get("associations", [])
     results = []
     for line in assocs:
+        note = ASSOC_NOTE_RE.match(line)
+        if note and results:
+            results[-1]["note"] = note.group(1).strip()
+            continue
         m = ASSOC_ENTRY_RE.match(line)
         if m:
             name, href, rel = m.group(1).strip(), m.group(2), m.group(3).strip()

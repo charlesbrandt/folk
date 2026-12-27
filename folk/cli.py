@@ -91,6 +91,12 @@ def cmd_lookup(args):
     """"Does this person already exist?" for source adapters minting
     person: slugs (ask 3, digger's community-layer.md decision 2) --
     checks every configured collection, not just the active one."""
+    if bool(args.name) == bool(args.id):
+        print("error: give a NAME or --id, not both", file=sys.stderr)
+        sys.exit(2)
+    if args.id:
+        _lookup_identifier(args)
+        return
     result = graph.find_person(args.name)
     if args.json:
         print(json.dumps(result))
@@ -102,6 +108,25 @@ def cmd_lookup(args):
             print(f"near-match: person:{nm['slug']}  ({nm['name']})  -- ambiguous, do not auto-reuse or merge")
     else:
         print(f"no match -- person:{result['query_slug']} would be new")
+
+
+def _lookup_identifier(args):
+    try:
+        found = graph.find_by_identifier(args.id)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(2)
+    match = found[0] if len(found) == 1 else None
+    conflicts = found if len(found) > 1 else []
+    if args.json:
+        print(json.dumps({"query_id": args.id, "match": match, "conflicts": conflicts}))
+    elif match:
+        print(f"match: person:{match['slug']}  ({match['name']})  in {match['collection']}")
+    elif conflicts:
+        for c in conflicts:
+            print(f"conflict: person:{c['slug']}  ({c['name']})  in {c['collection']}  -- same identifier, do not auto-reuse")
+    else:
+        print(f"no match -- no one carries {args.id}")
 
 
 def cmd_show(args):
@@ -165,7 +190,15 @@ def cmd_show(args):
             line = f"  - {a['name']}"
             if a["type"]:
                 line += f" ({a['type']})"
+            if a.get("note"):
+                line += f": {a['note']}"
             print(line)
+        print()
+
+    if info["identifiers"]:
+        print("Identifiers:")
+        for i in info["identifiers"]:
+            print(f"  - {i['namespace']}: {i['id']}")
         print()
 
     if info["media"]:
@@ -238,6 +271,8 @@ def _show_locus(slug):
             line = f"  - {a['name']}"
             if a["type"]:
                 line += f" ({a['type']})"
+            if a.get("note"):
+                line += f": {a['note']}"
             print(line)
         print()
 
@@ -663,7 +698,8 @@ def main():
 
     p_lookup = sub.add_parser(
         "lookup", help="check whether a person matching NAME already exists (for source adapters, before minting a new person: slug)")
-    p_lookup.add_argument("name", help="free-text name or handle to check")
+    p_lookup.add_argument("name", nargs="?", help="free-text name or handle to check")
+    p_lookup.add_argument("--id", metavar="NAMESPACE:ID", help="look up an exact external identifier from ## Identifiers instead of a name")
     p_lookup.add_argument("--json", action="store_true", help="machine-readable output")
     p_lookup.set_defaults(func=cmd_lookup)
 

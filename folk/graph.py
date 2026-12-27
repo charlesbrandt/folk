@@ -13,7 +13,7 @@ from pathlib import Path
 from . import config
 from . import journal as journal_mod
 from . import triples as triples_mod
-from .person import _person_files, _read_heading
+from .person import _person_files, _read_heading, _parse_identifiers, _parse_sections
 from .slug import slugify
 
 NODE_LIMIT = 75
@@ -33,6 +33,31 @@ def build_person_index():
         for slug, fpath in _person_files(coll_path):
             index[slug] = _read_heading(fpath)
     return index
+
+
+def find_by_identifier(query):
+    """Every person carrying the external identifier `namespace:id`, across all
+    configured collections (docs/design/identity-resolution.md). Exact,
+    case-insensitive; no similarity. One entity linked into two collections
+    counts once. More than one result is a conflict for a human to settle.
+    """
+    namespace, sep, value = query.partition(":")
+    wanted = (namespace.strip().casefold(), value.strip().casefold())
+    if not sep or not all(wanted):
+        raise ValueError(f"'{query}' is not 'namespace:id'")
+    found = {}
+    for collection, coll_dir in config.load_collections().items():
+        coll_path = Path(coll_dir)
+        if not coll_path.is_dir():
+            config.warn_missing_collection(coll_path)
+            continue
+        for slug, fpath in _person_files(coll_path):
+            sections = _parse_sections(fpath.read_text(encoding="utf-8", errors="replace"))
+            if any((i["namespace"].casefold(), i["id"].casefold()) == wanted
+                   for i in _parse_identifiers(sections)):
+                found.setdefault(fpath.resolve(), {
+                    "slug": slug, "name": _read_heading(fpath), "collection": collection})
+    return list(found.values())
 
 
 def find_person(name, threshold=0.6):

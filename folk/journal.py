@@ -466,8 +466,11 @@ def _person_triples(collection_dir, collection_name):
                 target_name = assoc.get("name", "")
                 target_id = "person:" + slugify(target_name)
             rel = assoc.get("type") or "associated"
-            triples.append({"s": sid, "p": rel, "o": target_id,
-                             "tier": "human", "col": collection_name, "src": fpath.name})
+            triple = {"s": sid, "p": rel, "o": target_id,
+                      "tier": "human", "col": collection_name, "src": fpath.name}
+            if assoc.get("note"):
+                triple["note"] = assoc["note"]
+            triples.append(triple)
     return triples
 
 
@@ -508,8 +511,11 @@ def _locus_triples(loci_root_dir, collection_name):
                 target_name = assoc.get("name", "")
                 target_id = "person:" + slugify(target_name)
             rel = assoc.get("type") or "associated"
-            triples.append({"s": sid, "p": rel, "o": target_id,
-                             "tier": "human", "col": collection_name, "src": fpath.name})
+            triple = {"s": sid, "p": rel, "o": target_id,
+                      "tier": "human", "col": collection_name, "src": fpath.name}
+            if assoc.get("note"):
+                triple["note"] = assoc["note"]
+            triples.append(triple)
     return triples
 
 
